@@ -621,7 +621,19 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+/* Berki Cloud: the Worker proxy that holds keys server-side.
+   Leave empty to run on the visitor's own keys only. The app also accepts a
+   per-device URL in Settings -> Keys, which wins over this constant. */
+const CLOUD_BASE = '';
+const cloudUrl = () => String((S && S.cloudUrl) || CLOUD_BASE || '').replace(/\/+$/, '');
+
 const PROVIDERS = [
+  {
+    id: 'cloud', name: 'Berki Cloud', letter: 'B', color: '#25204D',
+    cloud: true, keysUrl: '',
+    hint: 'جاهز بدون أي مفتاح: المفاتيح محفوظة على السيرفر.',
+    models: [{ id: 'berki-cloud', label: 'Berki Cloud', note: 'تلقائي · بدون مفتاح' }]
+  },
   {
     id: 'google', name: 'Google AI Studio', letter: 'G', color: '#4285F4',
     api: 'gemini', keysUrl: 'https://aistudio.google.com/apikey',
@@ -671,7 +683,7 @@ const STORE = 'berki.ai.v1';
 const defaults = {
   keys: {}, enabled: {}, modelOn: {}, custom: {}, order: PROVIDERS.map(p => p.id),
   lang: 'ar', theme: 'light', stream: true, sysPrompt: '',
-  chats: [], activeId: null, deep: false, short: false, usage: {}, cache: {}
+  chats: [], activeId: null, deep: false, short: false, usage: {}, cache: {}, cloudUrl: '', cloudToken: ''
 };
 let S = structuredClone(defaults);
 
@@ -680,8 +692,9 @@ function load() {
     const raw = localStorage.getItem(STORE);
     if (raw) S = Object.assign(structuredClone(defaults), JSON.parse(raw));
   } catch (e) { /* storage blocked: run in memory */ }
-  S.order = PROVIDERS.map(p => p.id).filter(id => S.order.includes(id))
-    .concat(S.order.filter(id => !PROVIDERS.some(p => p.id === id)));
+  const known = PROVIDERS.map(p => p.id);
+  S.order = (S.order || []).filter(id => known.includes(id));
+  for (const id of known) if (!S.order.includes(id)) S.order.unshift(id);
 }
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { }
@@ -819,6 +832,11 @@ function pool() {
   const out = [];
   for (const pid of S.order) {
     const prov = P[pid]; if (!prov) continue;
+    if (prov.cloud) {
+      if (!cloudUrl() || S.enabled[pid] === false) continue;
+      out.push({ pid: pid, mid: 'berki-cloud', label: 'Berki Cloud', key: (S.cloudToken || '').trim() });
+      continue;
+    }
     const key = (S.keys[pid] || '').trim();
     if (!key || S.enabled[pid] === false) continue;
     for (const m of modelsFor(pid)) {
@@ -828,7 +846,7 @@ function pool() {
   }
   return out;
 }
-const activeKeyCount = () => PROVIDERS.filter(p => (S.keys[p.id] || '').trim() && S.enabled[p.id] !== false).length;
+const activeKeyCount = () => PROVIDERS.filter(p => p.cloud ? (!!cloudUrl() && S.enabled[p.id] !== false) : ((S.keys[p.id] || '').trim() && S.enabled[p.id] !== false)).length;
 
 /* ---------- render ---------- */
 function applyLang() {
@@ -979,8 +997,10 @@ async function streamOne(entry, history, sys, onDelta, signal) {
     }
     return;
   }
-  const base = P[entry.pid].base;
-  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + entry.key };
+  const base = entry.pid === 'cloud' ? cloudUrl() + '/v1' : P[entry.pid].base;
+  const headers = { 'Content-Type': 'application/json' };
+  if (entry.pid === 'cloud') { if (entry.key) headers['x-berki-token'] = entry.key; }
+  else headers.Authorization = 'Bearer ' + entry.key;
   if (entry.pid === 'openrouter') { headers['X-Title'] = 'Berki AI'; headers['HTTP-Referer'] = location.origin || 'https://berki.ai'; }
   const msgs = (sys ? [{ role: 'system', content: sys }] : []).concat(history.map(m => ({ role: m.role, content: m.text })));
   const res = await fetch(base + '/chat/completions', {
@@ -1125,7 +1145,27 @@ function renderTab() {
   const body = $('#modalBody');
   if (currentTab === 'keys') {
     const today = S.usage[todayKey()] || {};
-    body.innerHTML = PROVIDERS.map(p => {
+    const cu = cloudUrl();
+    const cloudCard =
+      '<div class="prov" style="border-color:var(--lav);background:linear-gradient(180deg,var(--lav-soft),transparent)">' +
+        '<div class="prov-head">' +
+          '<span class="logo" style="background:#25204D">B</span>' +
+          '<span class="nm">Berki Cloud</span>' +
+          '<span class="st ' + (cu ? 'on' : '') + '">' + (cu ? (S.lang === 'ar' ? 'مضبوط' : 'connected') : (S.lang === 'ar' ? 'غير مضبوط' : 'not set')) + '</span>' +
+        '</div>' +
+        '<div class="row">' +
+          '<input type="text" id="cloudUrl" dir="ltr" placeholder="https://berki-cloud.YOURNAME.workers.dev" value="' + esc(S.cloudUrl || CLOUD_BASE || '') + '" spellcheck="false">' +
+          '<button class="mini primary" data-savecloud="1">' + (S.lang === 'ar' ? 'حفظ' : 'Save') + '</button>' +
+        '</div>' +
+        '<div class="row">' +
+          '<input type="password" id="cloudToken" dir="ltr" placeholder="' + (S.lang === 'ar' ? 'توكن الوصول (اختياري)' : 'access token (optional)') + '" value="' + esc(S.cloudToken || '') + '">' +
+          '<button class="mini" data-testcloud="1">' + (S.lang === 'ar' ? 'اختبر' : 'Test') + '</button>' +
+        '</div>' +
+        '<p class="hint">' + (S.lang === 'ar'
+          ? 'هاي هي السحابة: المفاتيح محفوظة على سيرفر Berki Cloud، فالتطبيق بيشتغل بدون ما تحط مفتاح. الصق رابط الـ Worker وبس. وهي أول مزود بينجرّب قبل المفاتيح اليدوية.'
+          : 'This is the cloud: keys live on the Berki Cloud server, so the app works with no key. Paste the Worker URL. Tried first, before any manual key.') + '</p>' +
+      '</div>';
+    body.innerHTML = cloudCard + PROVIDERS.filter(p => !p.cloud).map(p => {
       const key = S.keys[p.id] || '';
       const on = !!key.trim() && S.enabled[p.id] !== false;
       return '<div class="prov">' +
@@ -1224,7 +1264,29 @@ function renderTab() {
   }
 }
 
+async function testCloud() {
+  const url = (($('#cloudUrl') && $('#cloudUrl').value) || cloudUrl() || '').trim().replace(/\/+$/, '');
+  if (!url) { toast(S.lang === 'ar' ? 'حط رابط السحابة أول' : 'Paste the cloud URL first'); return; }
+  toast(S.lang === 'ar' ? 'عم نختبر السحابة...' : 'Testing cloud...');
+  try {
+    const r = await fetch(url + '/health', { headers: S.cloudToken ? { 'x-berki-token': S.cloudToken } : {} });
+    const j = await r.json();
+    if (!r.ok || !j.ok) {
+      const counts = j && j.providers ? Object.entries(j.providers).filter(([, n]) => n > 0).length : 0;
+      toast(S.lang === 'ar'
+        ? 'السحابة موجودة بس ما في مفاتيح محفوظة عليها بعد (' + counts + ')'
+        : 'Cloud reachable but no provider keys stored yet (' + counts + ')', 5000);
+      return;
+    }
+    const live = Object.entries(j.providers).filter(([, n]) => n > 0).map(([k, n]) => k + '×' + n).join(', ');
+    toast((S.lang === 'ar' ? 'السحابة شغالة ✅ ' : 'Cloud OK ✅ ') + live, 5000);
+  } catch (e) {
+    toast((S.lang === 'ar' ? 'ما وصلنا للسحابة: ' : 'Cloud unreachable: ') + e.message, 5000);
+  }
+}
+
 async function testProvider(pid) {
+  if (pid === 'cloud') return testCloud();
   const p = P[pid];
   const key = (S.keys[pid] || '').trim();
   if (!key) { toast(S.lang === 'ar' ? 'حط المفتاح أول' : 'Save a key first'); return; }
@@ -1361,6 +1423,15 @@ function wire() {
   $$('#tabs button').forEach(b => b.addEventListener('click', () => { currentTab = b.dataset.tab; openModal(currentTab); }));
 
   $('#modalBody').addEventListener('click', e => {
+    const sc = e.target.closest('[data-savecloud]');
+    if (sc) {
+      S.cloudUrl = ($('#cloudUrl').value || '').trim().replace(/\/+$/, '');
+      S.cloudToken = ($('#cloudToken').value || '').trim();
+      save(); renderAll(); renderTab();
+      toast(S.lang === 'ar' ? 'انحفظ ✅' : 'Saved ✅'); return;
+    }
+    const tc = e.target.closest('[data-testcloud]');
+    if (tc) { testCloud(); return; }
     const save1 = e.target.closest('[data-savekey]');
     if (save1) {
       const pid = save1.dataset.savekey, v = ($('#key-' + pid).value || '').trim();
