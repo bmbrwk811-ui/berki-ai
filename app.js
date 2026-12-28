@@ -70,7 +70,7 @@ const modelLabel = (pid, mid) => (P[pid]?.models.find(m => m.id === mid)?.label)
 const STORE = 'berki.ai.v1';
 const defaults = {
   keys: {}, enabled: {}, modelOn: {}, custom: {}, order: PROVIDERS.map(p => p.id),
-  lang: 'ar', theme: 'light', stream: true, sysPrompt: '',
+  lang: 'ar', theme: 'dark', stream: true, sysPrompt: '',
   chats: [], activeId: null, deep: false, short: false, usage: {}, cache: {}, cloudUrl: '', cloudToken: ''
 };
 let S = structuredClone(defaults);
@@ -85,14 +85,20 @@ function load() {
   for (const id of known) if (!S.order.includes(id)) S.order.unshift(id);
 }
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { }
+  try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {
+    // quota blown by image data: strip images and retry once
+    try {
+      S.chats.forEach(c => c.msgs.forEach(m => { if (m.img) { m.img = null; m.imgTag = true; } }));
+      localStorage.setItem(STORE, JSON.stringify(S));
+    } catch (e2) { }
+  }
 }
 
 /* ---------- i18n ---------- */
 const T = {
   ar: {
     'brand.sub': 'مساعدك الذكي', 'nav.new': 'محادثة جديدة', 'nav.home': 'الرئيسية', 'nav.chats': 'المحادثات',
-    'nav.keys': 'المفاتيح والمزودون', 'nav.models': 'النماذج', 'nav.settings': 'الإعدادات', 'nav.tools': 'أدوات',
+    'nav.keys': 'المفاتيح والمزودون', 'nav.models': 'النماذج', 'nav.settings': 'الإعدادات', 'nav.tools': 'أدوات', 'bnav.new': 'جديدة',
     'nav.guide': 'دليل البدء', 'nav.lang': 'اللغة: العربية', 'nav.theme': 'الوضع الليلي',
     'user.sub': 'Berki AI · مجاني', 'meter.label': 'المفاتيح الفعّالة', 'keys.add': 'أضف مفتاح',
     'top.private': 'محادثة خاصة', 'home.sub': 'شو بدك نعمل اليوم؟',
@@ -100,8 +106,8 @@ const T = {
     'card2.t': 'اشرح فكرة', 'card2.d': 'شرح مبسّط مع أمثلة',
     'card3.t': 'ترجم نص', 'card3.d': 'عربي ↔ إنجليزي بأسلوب طبيعي',
     'card4.t': 'لخّص ملف', 'card4.d': 'نقاط مرتبة من أي نص',
-    'composer.ph': 'اسأل أي شي، أو اكتب / للأوامر...', 'chip.deep': 'تفكير عميق', 'chip.short': 'رد قصير',
-    'chip.file': 'مرفق', 'disclaimer': 'Berki AI ممكن يغلط. تأكد من المعلومات المهمة.',
+    'composer.ph': 'اسأل Berki AI', 'chip.deep': 'تفكير عميق', 'chip.short': 'رد قصير',
+    'chip.file': 'مرفق', 'chip.img': 'صورة', 'call.title': 'مكالمة فيديو', 'sheet.camera': 'الكاميرا', 'sheet.photos': 'الصور', 'sheet.files': 'الملفات', 'sheet.addons': 'المكونات الإضافية', 'sheet.deep': 'فكّر بعمق أكبر', 'disclaimer': 'Berki AI ممكن يغلط. تأكد من المعلومات المهمة.',
     'hist.title': 'سجل المحادثات', 'hist.search': 'ابحث في المحادثات...', 'hist.all': 'الكل',
     'hist.pinned': 'مثبتة', 'hist.new': 'محادثة جديدة',
     'tab.keys': 'المفاتيح', 'tab.models': 'النماذج', 'tab.general': 'عام', 'tab.help': 'دليل البدء',
@@ -110,7 +116,7 @@ const T = {
   },
   en: {
     'brand.sub': 'Your AI assistant', 'nav.new': 'New chat', 'nav.home': 'Home', 'nav.chats': 'Chats',
-    'nav.keys': 'Keys & providers', 'nav.models': 'Models', 'nav.settings': 'Settings', 'nav.tools': 'Tools',
+    'nav.keys': 'Keys & providers', 'nav.models': 'Models', 'nav.settings': 'Settings', 'nav.tools': 'Tools', 'bnav.new': 'New',
     'nav.guide': 'Getting started', 'nav.lang': 'Language: English', 'nav.theme': 'Dark mode',
     'user.sub': 'Berki AI · Free', 'meter.label': 'Active keys', 'keys.add': 'Add key',
     'top.private': 'Private chat', 'home.sub': 'What would you like to do today?',
@@ -119,7 +125,7 @@ const T = {
     'card3.t': 'Translate', 'card3.d': 'Arabic ↔ English, natural tone',
     'card4.t': 'Summarise a file', 'card4.d': 'Clean bullets from any text',
     'composer.ph': 'Ask anything, or type / for commands...', 'chip.deep': 'Deep think', 'chip.short': 'Short answers',
-    'chip.file': 'Attach', 'disclaimer': 'Berki AI can make mistakes. Check important info.',
+    'chip.file': 'Attach', 'chip.img': 'Image', 'call.title': 'Video call', 'sheet.camera': 'Camera', 'sheet.photos': 'Photos', 'sheet.files': 'Files', 'sheet.addons': 'Add-ons', 'sheet.deep': 'Think deeper', 'disclaimer': 'Berki AI can make mistakes. Check important info.',
     'hist.title': 'Chat history', 'hist.search': 'Search chats...', 'hist.all': 'All',
     'hist.pinned': 'Pinned', 'hist.new': 'New chat',
     'tab.keys': 'Keys', 'tab.models': 'Models', 'tab.general': 'General', 'tab.help': 'Guide',
@@ -243,7 +249,9 @@ function applyLang() {
   document.documentElement.dir = ar ? 'rtl' : 'ltr';
   $$('[data-i18n]').forEach(el => { const k = el.dataset.i18n; if (k) el.textContent = t(k); });
   $$('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
-  document.body.dataset.theme = S.theme;
+  const themeParam = new URLSearchParams(location.search).get('theme');
+if (themeParam === 'dark' || themeParam === 'light') S.theme = themeParam;
+document.body.dataset.theme = S.theme;
   const h = new Date().getHours();
   const greet = ar
     ? (h < 12 ? 'صباح الخير، ' : h < 17 ? 'نهارك سعيد، ' : 'مساء الخير، ')
@@ -257,8 +265,8 @@ function renderMeter() {
   $('#keyBar').style.width = Math.round((n / PROVIDERS.length) * 100) + '%';
   $('#chatCount').textContent = String(S.chats.length);
   const pl = pool();
-  $('#poolDot').className = 'dot ' + (pl.length ? '' : 'off');
-  $('#modelName').textContent = pl.length ? pl[0].label : t('no.key');
+  const pd = $('#poolDot'); if (pd) pd.className = 'dot ' + (pl.length ? '' : 'off');
+  const mn = $('#modelName'); if (mn) mn.textContent = 'Berki AI';
 }
 
 function renderHomeNote() {
@@ -285,10 +293,13 @@ function renderChat() {
   chat.innerHTML = c.msgs.map((m, i) => {
     const isUser = m.role === 'user';
     const who = isUser ? (S.lang === 'ar' ? 'إنت' : 'You') : 'Berki AI';
-    const tag = !isUser && m.model ? '<span class="tag">' + esc(modelLabel(m.pid, m.model)) + '</span>' : '';
+    const tag = '';   // provider and model names stay out of the UI
     const cacheTag = (!isUser && m.cached) ? '<span class="tag" style="background:var(--gold-soft);color:#6b4d12;border-color:rgba(232,179,78,.5)">' + (S.lang === 'ar' ? 'من المخزن' : 'from cache') + '</span>' : '';
+    const imgEl = (m.img || m.imgTag)
+      ? (m.img ? '<img class="msg-img" src="' + m.img + '" alt="">' : '<span class="tag">' + (S.lang === 'ar' ? 'صورة' : 'image') + '</span>')
+      : '';
     const body = isUser
-      ? '<div class="prose">' + md(m.text) + '</div>'
+      ? (imgEl ? '<div class="msg-imgs">' + imgEl + '</div>' : '') + '<div class="prose">' + md(m.text) + '</div>'
       : '<div class="prose" id="msg' + i + '">' + md(m.text || '') + (m.pending ? '<span class="cursor"></span>' : '') + '</div>';
     const acts = isUser ? '' :
       '<div class="actions">' +
@@ -324,7 +335,7 @@ function renderHist() {
     const title = c.title || (first ? first.text.slice(0, 34) : (S.lang === 'ar' ? 'محادثة جديدة' : 'New chat'));
     const sub = prev ? prev.text.replace(/[#*`>\n]/g, ' ').slice(0, 40) : (S.lang === 'ar' ? 'فاضية' : 'Empty');
     return '<button class="hitem" data-id="' + c.id + '" aria-current="' + (c.id === S.activeId) + '">' +
-      '<span class="tile">' + (c.pinned ? '📌' : '💬') + '</span>' +
+      '<span class="tile">' + (c.pinned ? ICON_PIN : ICON_CHAT) + '</span>' +
       '<span class="txt"><span class="t">' + esc(title) + '</span><span class="p">' + esc(sub) + '</span></span>' +
       '<span class="tools">' +
       '<button data-pin="' + c.id + '" aria-label="تثبيت"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6Z"/><path d="M12 15v5"/></svg></button>' +
@@ -391,7 +402,13 @@ async function streamOne(entry, history, sys, onDelta, signal, opts) {
   if (entry.pid === 'cloud') { if (entry.key) headers['x-berki-token'] = entry.key; }
   else headers.Authorization = 'Bearer ' + entry.key;
   if (entry.pid === 'openrouter') { headers['X-Title'] = 'Berki AI'; headers['HTTP-Referer'] = location.origin || 'https://berki.ai'; }
-  const msgs = (sys ? [{ role: 'system', content: sys }] : []).concat(history.map(m => ({ role: m.role, content: m.text })));
+  const msgs = (sys ? [{ role: 'system', content: sys }] : []).concat(history.map(m => {
+    if (m.img) return { role: m.role, content: [
+      { type: 'text', text: m.text || ' ' },
+      { type: 'image_url', image_url: { url: m.img } }
+    ] };
+    return { role: m.role, content: m.text };
+  }));
   const res = await fetch(base + '/chat/completions', {
     method: 'POST', headers, signal,
     body: JSON.stringify({ model: entry.mid, messages: msgs, stream: !noStream, temperature: 0.85, max_tokens: 3000 })
@@ -440,7 +457,7 @@ async function runTurn(chat, bot) {
       : 'No active key. Add a Google, Groq or OpenRouter key under Keys.';
     save(); renderAll(); return;
   }
-  const history = chat.msgs.filter(m => m !== bot && !m.pending && m.text).map(m => ({ role: m.role, text: m.text }));
+  const history = chat.msgs.filter(m => m !== bot && !m.pending && (m.text || m.img)).map(m => ({ role: m.role, text: m.text || '', img: m.img || null }));
   const sys = systemPrompt();
   let lastErr = null;
   for (let n = 0; n < entries.length; n++) {
@@ -508,15 +525,16 @@ async function runTurn(chat, bot) {
   save(); renderAll();
 }
 
-async function send(text) {
+async function send(text, img) {
   const clean = (text || '').trim();
-  if (!clean) return;
+  if (!clean && !img) return;
+  if (!clean && img) text = S.lang === 'ar' ? 'شو في بهالصورة؟' : 'What is in this image?';
   let chat = activeChat();
   if (!chat) chat = newChat();
   const firstUser = !chat.msgs.some(m => m.role === 'user');
   const key = cacheKey(clean);
-  const hit = firstUser && S.cache[key];
-  chat.msgs.push({ role: 'user', text: clean, ts: Date.now() });
+  const hit = !img && firstUser && S.cache[key];
+  chat.msgs.push({ role: 'user', text: clean, img: img || null, ts: Date.now() });
   if (hit) {
     hit.hits = (hit.hits || 0) + 1; hit.ts = Date.now();
     if (!chat.title) chat.title = clean.replace(/\s+/g, ' ').slice(0, 42);
@@ -553,7 +571,8 @@ function closeModal() { $('#backdrop').classList.remove('open'); }
 
 function renderTab() {
   const body = $('#modalBody');
-  if (currentTab === 'keys') currentTab = 'models';   // keys live on the server now, no key UI
+  if (currentTab === 'keys') currentTab = 'general';   // keys live on the server now, no key UI
+  if (currentTab === 'models') currentTab = 'general'; // providers are hidden from the UI
   if (currentTab === 'keys') {
     const today = S.usage[todayKey()] || {};
     const cu = cloudUrl();
@@ -730,14 +749,18 @@ function autoGrow() {
   el.style.height = 'auto';
   el.style.height = Math.min(el.scrollHeight, 180) + 'px';
 }
+const ICON_CHAT = '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg>';
+const ICON_PIN = '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 4 4H6l4-4-1-6Z"/><path d="M12 14v6"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>';
+const ICON_UP = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const ICON_WAVE = '<svg viewBox="0 0 24 24"><path d="M5 10v4M9 6v12M13 8v8M17 11v2"/></svg>';
 function setSendState() {
   const btn = $('#send');
   const busy = !!CURRENT;
-  btn.disabled = !busy && !$('#input').value.trim();
+  const has = !!($('#input').value.trim() || PENDING_IMG);
+  btn.disabled = !busy && !has;
   btn.classList.toggle('stop', busy);
-  btn.innerHTML = busy
-    ? '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>'
-    : '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  btn.innerHTML = busy ? ICON_STOP : (has ? ICON_UP : ICON_WAVE);
   btn.setAttribute('aria-label', busy ? (S.lang === 'ar' ? 'إيقاف' : 'Stop') : (S.lang === 'ar' ? 'إرسال' : 'Send'));
 }
 function closeDrawers() { $('#side').classList.remove('open'); $('#hist').classList.remove('open'); $('#scrim').classList.remove('open'); }
@@ -752,7 +775,9 @@ function wire() {
     if (CURRENT) { CURRENT.ctrl.abort(); setTimeout(setSendState, 60); return; }
     let text = $('#input').value;
     if (ATTACHED) { text = 'هذا محتوى الملف «' + ATTACHED.name + '»:\n```\n' + ATTACHED.text.slice(0, 12000) + '\n```\n\n' + text; clearFile(); }
-    await send(text);
+    const img = PENDING_IMG;
+    clearImg();
+    await send(text, img);
     setSendState();
   });
 
@@ -771,6 +796,46 @@ function wire() {
   $('#navTheme').addEventListener('click', () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; save(); applyLang(); });
   $('#chipDeep').addEventListener('click', () => { S.deep = !S.deep; save(); $('#chipDeep').setAttribute('aria-pressed', String(S.deep)); });
   $('#chipShort').addEventListener('click', () => { S.short = !S.short; save(); $('#chipShort').setAttribute('aria-pressed', String(S.short)); });
+
+  const openSheet = () => { $('#sheetWrap').hidden = false; };
+  const closeSheet = () => { $('#sheetWrap').hidden = true; };
+  $('#chipPlus').addEventListener('click', openSheet);
+  $('#sheetWrap').addEventListener('click', e => { if (e.target.id === 'sheetWrap') closeSheet(); });
+  $('#sheetCamera').addEventListener('click', () => { closeSheet(); $('#cameraInput').click(); });
+  $('#sheetAddons').addEventListener('click', () => { closeSheet(); toast(S.lang === 'ar' ? 'قريباً' : 'Coming soon'); });
+  $('#chipDeep').addEventListener('click', closeSheet);
+  $('#chipFile').addEventListener('click', closeSheet);
+  $('#chipMic').addEventListener('click', startDictation);
+  $('#btnNewTop').addEventListener('click', () => { newChat(); });
+  $('#cameraInput').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      PENDING_IMG = await shrinkImage(f, 1024, 0.72);
+      $('#imgThumb').src = PENDING_IMG; $('#imgChip').hidden = false; setSendState();
+    } catch (err) { toast(S.lang === 'ar' ? 'ما قدرنا نقرا الصورة' : 'Could not read the image'); }
+  });
+
+  $('#chipImg').addEventListener('click', () => $('#imageInput').click());
+  $('#imageInput').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { toast(S.lang === 'ar' ? 'هاي مو صورة' : 'That is not an image'); return; }
+    try {
+      const dataUrl = await shrinkImage(f, 1024, 0.72);
+      PENDING_IMG = dataUrl;
+      $('#imgThumb').src = dataUrl;
+      $('#imgChip').hidden = false;
+      setSendState();
+    } catch (err) { toast(S.lang === 'ar' ? 'ما قدرنا نقرا الصورة' : 'Could not read the image'); }
+  });
+  $('#imgClear').addEventListener('click', () => { clearImg(); setSendState(); });
+
+
+  $('#btnCall').addEventListener('click', openCall);
+  $('#callClose').addEventListener('click', closeCall);
 
   $('#chipFile').addEventListener('click', () => $('#fileInput').click());
   $('#fileInput').addEventListener('change', async e => {
@@ -811,7 +876,7 @@ function wire() {
       runTurn(c, bot).then(setSendState);
     }
   });
-  $('#btnCopyChat').addEventListener('click', () => {
+  const bcc = $('#btnCopyChat'); if (bcc) bcc.addEventListener('click', () => {
     const c = activeChat(); if (!c || !c.msgs.length) { toast(S.lang === 'ar' ? 'ما في محادثة لنسخها' : 'Nothing to copy'); return; }
     copy(c.msgs.map(m => (m.role === 'user' ? 'أنا: ' : 'Berki AI: ') + m.text).join('\n\n'), null);
   });
@@ -909,7 +974,72 @@ function wire() {
 }
 
 let ATTACHED = null;
+let PENDING_IMG = null;
 function clearFile() { ATTACHED = null; $('#fileChip').hidden = true; $('#fileName').textContent = ''; }
+function clearImg() { PENDING_IMG = null; $('#imgChip').hidden = true; $('#imgThumb').removeAttribute('src'); }
+
+/* downscale in the browser so the request stays small and the free quota lasts */
+function shrinkImage(file, maxSide, quality) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode failed')); };
+    img.src = url;
+  });
+}
+
+/* ---------- dictation (device speech-to-text, no service) ---------- */
+function startDictation() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast(S.lang === 'ar' ? 'الإملاء مش مدعوم على هذا الجهاز' : 'Dictation is not supported here'); return; }
+  const rec = new SR();
+  rec.lang = S.lang === 'ar' ? 'ar-SA' : 'en-US';
+  rec.interimResults = true;
+  rec.continuous = false;
+  const box = $('#input');
+  const before = box.value;
+  rec.onresult = ev => {
+    let txt = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+    box.value = (before ? before + ' ' : '') + txt;
+    autoGrow(); setSendState();
+  };
+  rec.onerror = () => toast(S.lang === 'ar' ? 'ما سمعتك، جرّب مرة ثانية' : 'Did not catch that, try again');
+  rec.onend = () => { $('#chipMic').setAttribute('aria-pressed', 'false'); };
+  $('#chipMic').setAttribute('aria-pressed', 'true');
+  try { rec.start(); } catch (e) { }
+}
+
+/* ---------- video call (Jitsi, free, no account needed to join) ---------- */
+let CALL_ROOM = '';
+function openCall() {
+  if (!CALL_ROOM) CALL_ROOM = 'berki-' + Math.random().toString(36).slice(2, 9);
+  const stage = $('#callStage');
+  stage.innerHTML = '';
+  const frame = document.createElement('iframe');
+  frame.src = 'https://meet.jit.si/' + CALL_ROOM + '#config.prejoinPageEnabled=false&config.startWithAudioMuted=false&config.startWithVideoMuted=false&interfaceConfig.SHOW_JITSI_WATERMARK=false';
+  frame.allow = 'camera; microphone; fullscreen; display-capture; autoplay';
+  frame.setAttribute('allowfullscreen', 'true');
+  stage.appendChild(frame);
+  $('#callOverlay').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+function closeCall() {
+  $('#callOverlay').hidden = true;
+  $('#callStage').innerHTML = '';
+  document.body.style.overflow = '';
+}
 function copy(text, btn) {
   const done = () => {
     if (btn) { const old = btn.textContent; btn.textContent = '✓'; setTimeout(() => btn.textContent = old, 1200); }
