@@ -6,18 +6,21 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-/* Berki Cloud: the Worker proxy that holds keys server-side.
+/* Berki AI: the Worker proxy that holds keys server-side.
    Leave empty to run on the visitor's own keys only. The app also accepts a
    per-device URL in Settings -> Keys, which wins over this constant. */
 const CLOUD_BASE = 'https://berki-cloud.bmbrwk811.workers.dev';
+/* Optional access token for the cloud. Leave empty while the cloud is open.
+   Note: anything shipped in this file is readable by anyone who opens the site. */
+const CLOUD_TOKEN = '';
 const cloudUrl = () => String((S && S.cloudUrl) || CLOUD_BASE || '').replace(/\/+$/, '');
 
 const PROVIDERS = [
   {
-    id: 'cloud', name: 'Berki Cloud', letter: 'B', color: '#25204D',
+    id: 'cloud', name: 'Berki AI', letter: 'B', color: '#25204D',
     cloud: true, keysUrl: '',
     hint: 'جاهز بدون أي مفتاح: المفاتيح محفوظة على السيرفر.',
-    models: [{ id: 'berki-cloud', label: 'Berki Cloud', note: 'تلقائي · بدون مفتاح' }]
+    models: [{ id: 'berki-cloud', label: 'Berki AI', note: 'تلقائي · بدون مفتاح' }]
   },
   {
     id: 'google', name: 'Google AI Studio', letter: 'G', color: '#4285F4',
@@ -219,7 +222,7 @@ function pool() {
     const prov = P[pid]; if (!prov) continue;
     if (prov.cloud) {
       if (!cloudUrl() || S.enabled[pid] === false) continue;
-      out.push({ pid: pid, mid: 'berki-cloud', label: 'Berki Cloud', key: (S.cloudToken || '').trim() });
+      out.push({ pid: pid, mid: 'berki-cloud', label: 'Berki AI', key: (S.cloudToken || '').trim() });
       continue;
     }
     const key = (S.keys[pid] || '').trim();
@@ -363,7 +366,8 @@ async function* sseLines(res) {
     }
   }
 }
-async function streamOne(entry, history, sys, onDelta, signal) {
+async function streamOne(entry, history, sys, onDelta, signal, opts) {
+  const noStream = !!(opts && opts.noStream);
   if (entry.pid === 'google') {
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + entry.mid +
       ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(entry.key);
@@ -390,9 +394,16 @@ async function streamOne(entry, history, sys, onDelta, signal) {
   const msgs = (sys ? [{ role: 'system', content: sys }] : []).concat(history.map(m => ({ role: m.role, content: m.text })));
   const res = await fetch(base + '/chat/completions', {
     method: 'POST', headers, signal,
-    body: JSON.stringify({ model: entry.mid, messages: msgs, stream: true, temperature: 0.85, max_tokens: 3000 })
+    body: JSON.stringify({ model: entry.mid, messages: msgs, stream: !noStream, temperature: 0.85, max_tokens: 3000 })
   });
   if (!res.ok) throw httpErr(res, await res.text().catch(() => ''));
+  if (noStream) {
+    const j = await res.json();
+    const text = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+    if (!text) { const e = new Error('empty non-stream answer'); e.status = 0; throw e; }
+    onDelta(text);
+    return;
+  }
   for await (const data of sseLines(res)) {
     let j; try { j = JSON.parse(data); } catch (e) { continue; }
     if (j.error) { const e = new Error(j.error.message || 'error'); e.status = j.error.code; throw e; }
@@ -439,10 +450,24 @@ async function runTurn(chat, bot) {
     const ctrl = new AbortController();
     CURRENT = { ctrl, chat, bot };
     try {
-      await streamOne(e, history, sys, delta => {
-        bot.text += delta;
-        if (S.stream) paint(bot, chat);
-      }, ctrl.signal);
+      try {
+        await streamOne(e, history, sys, delta => {
+          bot.text += delta;
+          if (S.stream) paint(bot, chat);
+        }, ctrl.signal);
+      } catch (streamErr) {
+        if (streamErr.name === 'AbortError') throw streamErr;
+        // a provider that stalls mid-stream: retry this same provider once without streaming
+        if (e.pid === 'cloud' && !bot.text.trim()) {
+          toast(S.lang === 'ar' ? 'البث تعطّل، بجرّب بدون بث' : 'Stream stalled, retrying without it');
+          const ctrl2 = new AbortController();
+          CURRENT = { ctrl: ctrl2, chat, bot };
+          await streamOne(e, history, sys, delta => {
+            bot.text += delta;
+            if (S.stream) paint(bot, chat);
+          }, ctrl2.signal, { noStream: true });
+        } else throw streamErr;
+      }
       bot.pending = false; CURRENT = null;
       const bi = chat.msgs.indexOf(bot);
       const prev = chat.msgs[bi - 1];
@@ -535,7 +560,7 @@ function renderTab() {
       '<div class="prov" style="border-color:var(--lav);background:linear-gradient(180deg,var(--lav-soft),transparent)">' +
         '<div class="prov-head">' +
           '<span class="logo" style="background:#25204D">B</span>' +
-          '<span class="nm">Berki Cloud</span>' +
+          '<span class="nm">Berki AI</span>' +
           '<span class="st ' + (cu ? 'on' : '') + '">' + (cu ? (S.lang === 'ar' ? 'مضبوط' : 'connected') : (S.lang === 'ar' ? 'غير مضبوط' : 'not set')) + '</span>' +
         '</div>' +
         '<div class="row">' +
@@ -547,8 +572,8 @@ function renderTab() {
           '<button class="mini" data-testcloud="1">' + (S.lang === 'ar' ? 'اختبر' : 'Test') + '</button>' +
         '</div>' +
         '<p class="hint">' + (S.lang === 'ar'
-          ? 'هاي هي السحابة: المفاتيح محفوظة على سيرفر Berki Cloud، فالتطبيق بيشتغل بدون ما تحط مفتاح. الصق رابط الـ Worker وبس. وهي أول مزود بينجرّب قبل المفاتيح اليدوية.'
-          : 'This is the cloud: keys live on the Berki Cloud server, so the app works with no key. Paste the Worker URL. Tried first, before any manual key.') + '</p>' +
+          ? 'هاي هي السحابة: المفاتيح محفوظة على سيرفر Berki AI، فالتطبيق بيشتغل بدون ما تحط مفتاح. الصق رابط الـ Worker وبس. وهي أول مزود بينجرّب قبل المفاتيح اليدوية.'
+          : 'This is the cloud: keys live on the Berki AI server, so the app works with no key. Paste the Worker URL. Tried first, before any manual key.') + '</p>' +
       '</div>';
     body.innerHTML = cloudCard + PROVIDERS.filter(p => !p.cloud).map(p => {
       const key = S.keys[p.id] || '';
