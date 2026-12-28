@@ -537,7 +537,7 @@ async function send(text) {
 }
 
 /* ---------- settings modal ---------- */
-let currentTab = 'keys';
+let currentTab = 'models';
 
 function openModal(tab) {
   currentTab = tab || currentTab;
@@ -553,6 +553,7 @@ function closeModal() { $('#backdrop').classList.remove('open'); }
 
 function renderTab() {
   const body = $('#modalBody');
+  if (currentTab === 'keys') currentTab = 'models';   // keys live on the server now, no key UI
   if (currentTab === 'keys') {
     const today = S.usage[todayKey()] || {};
     const cu = cloudUrl();
