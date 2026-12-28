@@ -9,7 +9,7 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 /* Berki Cloud: the Worker proxy that holds keys server-side.
    Leave empty to run on the visitor's own keys only. The app also accepts a
    per-device URL in Settings -> Keys, which wins over this constant. */
-const CLOUD_BASE = '';
+const CLOUD_BASE = 'https://berki-cloud.bmbrwk811.workers.dev';
 const cloudUrl = () => String((S && S.cloudUrl) || CLOUD_BASE || '').replace(/\/+$/, '');
 
 const PROVIDERS = [
